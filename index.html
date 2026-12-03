@@ -1,0 +1,985 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <!-- ▼▼ GAS（API）のURL。GASを新しいデプロイにしてURLが変わったら、ここ1か所だけ書き換える ▼▼ -->
+  <script>var API_URL = 'https://script.google.com/macros/s/AKfycbx39RpvEDvHQBlDIY3h0w6F07TatLNrktxTPU7UxeYfo1kMB8TwaKU3MKm08QnABLVXYQ/exec';</script>
+  <!-- ▲▲ ここまで ▲▲ -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>ゲームBGMリクエスト</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+  <style>
+    /* 黒地に白で固定。色はオレンジ1色だけで、検索ボタンにのみ使う */
+    :root {
+      --paper: #000000;
+      --panel: #1A1A1A;
+      --ink: #FFFFFF;
+      --muted: #A8A8A8;
+      --line: #3A3A3A;
+      --accent: #FF8A1F;
+      --danger: #F0907E;
+      --pixel: "DotGothic16", "Hiragino Sans", "Noto Sans JP", sans-serif;
+      color-scheme: dark;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { margin: 0; background: var(--paper); color: var(--ink); }
+    body {
+      font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
+      font-size: 16px;
+      line-height: 1.7;
+      -webkit-text-size-adjust: 100%;
+    }
+    :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+    .app { max-width: 520px; margin: 0 auto; padding: 20px 20px 48px; }
+    .screen { display: flex; flex-direction: column; gap: 28px; }
+    .screen section > h2 { margin: 0 0 8px; font-family: var(--pixel); font-size: 18px; font-weight: 400; line-height: 1.5; }
+
+    /* 見出し：太い白枠のメッセージウィンドウ */
+    .lcd {
+      padding: 18px 20px 20px;
+      border: 4px solid var(--ink);
+    }
+    .lcd-text {
+      margin: 0;
+      font-family: var(--pixel);
+      font-size: clamp(21px, 6vw, 28px);
+      font-weight: 400; /* 1ウェイトのみの書体なので疑似ボールドを避ける */
+      line-height: 1.55;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: auto-phrase; /* 対応ブラウザでは日本語を文節で折り返す */
+    }
+
+    /* 入力 */
+    .lookup label { display: block; margin-bottom: 8px; font-family: var(--pixel); font-size: 15px; font-weight: 400; }
+    .field { display: flex; gap: 8px; }
+    .field input {
+      flex: 1;
+      min-width: 0;
+      height: 50px;
+      padding: 0 14px;
+      font: inherit;
+      font-size: 16px; /* iOSでのズームを防ぐ */
+      color: var(--ink);
+      background: var(--paper);
+      border: 2px solid var(--ink);
+      border-radius: 0;
+    }
+    .field input::placeholder { color: var(--muted); }
+    .field input:focus { outline: 2px solid var(--ink); outline-offset: 2px; }
+    .field input:disabled { opacity: .5; }
+
+    /* ボタンはすべて枠線だけ。塗りつぶしは使わない */
+    .btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 50px;
+      padding: 0 20px;
+      font-family: var(--pixel);
+      font-size: 17px;
+      font-weight: 400;
+      line-height: 1.3;
+      text-align: center;
+      text-decoration: none;
+      color: var(--ink);
+      background: transparent;
+      border: 2px solid var(--ink);
+      border-radius: 0;
+      cursor: pointer;
+    }
+    .btn:active:not(:disabled) { transform: translateY(1px); }
+    .btn:disabled { opacity: .4; cursor: default; }
+    .btn-accent { color: var(--accent); border-color: var(--accent); }
+    .btn-accent:focus-visible { outline-color: var(--accent); }
+    .field .btn { flex: none; }
+
+    .rules p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+    .notice { margin: 0; padding: 12px 14px; font-size: 15px; white-space: pre-wrap; background: var(--panel); }
+    .notice.is-error { padding: 2px 0 2px 12px; color: var(--danger); background: transparent; border-left: 3px solid var(--danger); }
+
+    /* 曲の行 */
+    .tracks { margin: 0; padding: 0; list-style: none; }
+    .tracks li + li { border-top: 1px solid var(--line); }
+    .track {
+      display: grid;
+      grid-template-columns: 112px 1fr;
+      gap: 12px;
+      align-items: center;
+      width: 100%;
+      padding: 10px 0;
+      font: inherit;
+      color: inherit;
+      text-align: left;
+      text-decoration: none;
+      background: none;
+      border: 0;
+    }
+    .thumb { display: block; width: 112px; height: auto; aspect-ratio: 16 / 9; object-fit: cover; background: var(--panel); }
+    .track-meta { min-width: 0; }
+    .track-title {
+      display: -webkit-box;
+      margin: 0;
+      overflow: hidden;
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.45;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+    }
+    .track-ch { display: block; margin: 2px 0 0; overflow: hidden; font-size: 13px; color: var(--muted); white-space: nowrap; text-overflow: ellipsis; }
+    .empty { margin: 0; color: var(--muted); }
+    /* 管理人が聞いた曲の印（最近追加された曲の右端） */
+    .track.has-mark { grid-template-columns: 112px 1fr auto; }
+    .mark { font-size: 22px; line-height: 1; }
+    /* 「最近追加された曲」の見出し：説明だけ右端に寄せる（狭いときは次の行の右端へ） */
+    #recent > h2 { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; }
+    .legend { margin-left: auto; font-family: inherit; font-size: 12px; color: var(--muted); white-space: nowrap; }
+
+    /* 管理画面 */
+    .admin-row { display: grid; grid-template-columns: 112px 1fr; gap: 10px 12px; align-items: center; padding: 10px 0; }
+    .admin-row .thumb-link { display: block; }
+    .admin-row .track-meta { color: inherit; text-decoration: none; }
+    .admin-row .toggle { grid-column: 1 / -1; min-height: 44px; font-size: 16px; }
+    .admin-row .toggle[aria-pressed="true"] { background: var(--panel); box-shadow: inset 0 0 0 2px var(--ink); }
+
+    .today { display: block; color: inherit; text-decoration: none; }
+    .today .thumb { width: 100%; }
+    .today .track-title { margin-top: 10px; font-size: 16px; }
+    .today-more { display: flex; flex-direction: column; gap: 24px; margin-top: 24px; }
+
+    /* 画面2 */
+    .back { align-self: flex-start; min-height: 44px; padding: 0 16px; font-size: 16px; }
+    .results-heading { margin: -16px 0 0; font-family: var(--pixel); font-size: 22px; font-weight: 400; line-height: 1.4; }
+    .selectable .track { width: calc(100% + 20px); margin: 0 -10px; padding: 10px; cursor: pointer; }
+    .selectable .track[aria-pressed="true"] { background: var(--panel); box-shadow: inset 0 0 0 2px var(--ink); }
+    .addbar {
+      position: sticky;
+      bottom: 0;
+      margin-top: -12px;
+      padding: 12px 0 calc(12px + env(safe-area-inset-bottom, 0px));
+      background: var(--paper);
+      border-top: 1px solid var(--line);
+    }
+    .addbar .btn { width: 100%; }
+
+    .actions { display: flex; flex-direction: column; gap: 12px; }
+
+    /* 読み込み中の仮表示：本物と同じ形の枠を点滅させる */
+    .skeleton { display: flex; flex-direction: column; gap: 28px; }
+    .sk { display: block; background: var(--panel); animation: pulse 1.2s ease-in-out infinite; }
+    .sk-line { height: 14px; margin: 4px 0; }
+    .sk-line.short { width: 45%; }
+    .skeleton .today-thumb { width: 100%; aspect-ratio: 16 / 9; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
+    @media (prefers-reduced-motion: reduce) {
+      .sk { animation: none; }
+    }
+
+    /* 起動中（文言がまだ届いていないとき）の表示 */
+    #screen-boot .lcd { min-height: 108px; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+    #screen-boot .sk-line { height: 22px; margin: 0; }
+    #boot-retry { width: 100%; }
+    #screen-boot[aria-busy="false"] .sk { animation: none; }
+
+    /* フッター：問い合わせ先を小さく */
+    .footer { margin-top: 20px; padding-top: 16px; font-size: 13px; line-height: 1.6; text-align: center; color: var(--muted); border-top: 1px solid var(--line); }
+    .footer a { color: var(--ink); overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <main class="app">
+
+    <!-- 起動中：文言（文言シート）がまだ届いていないときだけ出す -->
+    <div class="screen" id="screen-boot" aria-busy="true">
+      <div class="lcd" aria-hidden="true"><span class="sk sk-line"></span><span class="sk sk-line short"></span></div>
+      <p class="empty" id="boot-status" role="status"></p>
+      <p class="notice is-error" id="boot-error" role="alert" hidden></p>
+      <button class="btn" id="boot-retry" type="button" hidden></button>
+    </div>
+
+    <!-- 画面1：トップ -->
+    <div class="screen" id="screen-home" hidden>
+      <div class="lcd"><h1 class="lcd-text" data-t="catchcopy"></h1></div>
+
+      <form class="lookup" id="lookup-form" novalidate>
+        <label for="q" data-t="input_label"></label>
+        <div class="field">
+          <input id="q" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="300">
+          <button class="btn btn-accent" id="search-btn" type="submit" data-t="search_button"></button>
+        </div>
+      </form>
+
+      <p class="notice" id="home-notice" role="status" hidden></p>
+
+      <div class="rules">
+        <p data-t="rules"></p>
+      </div>
+
+      <div class="skeleton" aria-busy="true">
+        <section>
+          <h2 data-t="recent_heading"></h2>
+          <ul class="tracks" aria-hidden="true">
+            <li><span class="track"><span class="thumb sk"></span><span class="track-meta"><span class="sk sk-line"></span><span class="sk sk-line short"></span></span></span></li>
+            <li><span class="track"><span class="thumb sk"></span><span class="track-meta"><span class="sk sk-line"></span><span class="sk sk-line short"></span></span></span></li>
+            <li><span class="track"><span class="thumb sk"></span><span class="track-meta"><span class="sk sk-line"></span><span class="sk sk-line short"></span></span></span></li>
+          </ul>
+        </section>
+      </div>
+
+      <section id="recent" hidden>
+        <h2><span data-t="recent_heading"></span><small class="legend" id="listened-legend"></small></h2>
+        <ul class="tracks" id="recent-list"></ul>
+        <p class="empty" id="recent-empty" data-t="recent_empty" hidden></p>
+      </section>
+
+      <a class="btn btn-secondary js-playlist" target="_blank" rel="noopener" data-t="playlist_button" hidden></a>
+
+      <div class="skeleton" aria-hidden="true">
+        <section>
+          <h2 data-t="today_heading"></h2>
+          <span class="sk today-thumb"></span>
+          <span class="sk sk-line" style="margin-top: 12px"></span>
+        </section>
+      </div>
+
+      <section id="today" hidden>
+        <h2 data-t="today_heading"></h2>
+        <a class="today" id="today-card" target="_blank" rel="noopener"></a>
+        <!-- 「おすすめ曲をもっと見る」で開く残りの曲 -->
+        <div class="today-more" id="today-more" hidden></div>
+      </section>
+
+      <!-- 1回目は残りの曲を開くボタン、2回目以降はおすすめ用プレイリストへのリンク（recommend_playlist_id が空なら出さない） -->
+      <a class="btn btn-secondary" id="recommend-link" target="_blank" rel="noopener" hidden></a>
+
+      <footer class="footer" id="footer" hidden>
+        <span data-t="contact_label"></span>
+        <a id="contact-link"></a>
+      </footer>
+    </div>
+
+    <!-- 画面2：候補選択 -->
+    <div class="screen" id="screen-results" hidden>
+      <button class="btn back" id="back-btn" type="button" data-t="back_button"></button>
+      <h1 class="results-heading" id="results-heading" data-t="results_heading" tabindex="-1"></h1>
+      <p class="notice" id="results-notice" role="status" hidden></p>
+      <ul class="tracks selectable" id="results-list"></ul>
+      <button class="btn btn-secondary" id="more-btn" type="button" data-t="more_button" hidden></button>
+      <div class="addbar" id="addbar">
+        <button class="btn btn-primary" id="add-btn" type="button" data-t="add_button" disabled></button>
+      </div>
+    </div>
+
+    <!-- 管理画面（合言葉付きURLで開いたときだけ） -->
+    <div class="screen" id="screen-admin" hidden>
+      <div class="lcd"><h1 class="lcd-text" data-t="admin_heading"></h1></div>
+      <p class="notice" id="admin-notice" role="status" hidden></p>
+      <p class="empty" id="admin-empty" data-t="admin_empty" hidden></p>
+      <ul class="tracks" id="admin-list"></ul>
+    </div>
+
+    <!-- 画面3：完了 -->
+    <div class="screen" id="screen-done" hidden>
+      <div class="lcd"><h1 class="lcd-text" id="done-heading" data-t="done_message" tabindex="-1"></h1></div>
+      <div id="done-track"></div>
+      <div class="actions">
+        <button class="btn btn-primary" id="home-btn" type="button" data-t="home_button"></button>
+        <a class="btn btn-secondary js-playlist" target="_blank" rel="noopener" data-t="playlist_button" hidden></a>
+      </div>
+    </div>
+
+  </main>
+
+  <script>
+  (function () {
+    'use strict';
+
+    var PAGE = 5; // 最初に見せる候補数
+    var CONFIG_STORE = 'bgmreq_config'; // 前回の文言・URLを覚えておく（2回目からすぐ表示するため）
+    var GET_TIMEOUT_MS = 30000;
+    var POST_TIMEOUT_MS = 60000;
+    // 文言がまだ1度も届いていないときだけ使う表示（ふだんは文言シートの文言を使う）
+    var FALLBACK = {
+      loading: '読み込み中…',
+      boot_error: '読み込めませんでした。通信状況を確かめて、もう一度お試しください。',
+      retry: 'もう一度読み込む'
+    };
+
+    var params = new URLSearchParams(location.search);
+    var SRC = params.get('src') || '';         // 設置場所の区別（GAS側で検査する）
+    var ADMIN_KEY = params.get('admin') || ''; // 管理画面の合言葉（GAS側で照合する）
+
+    var CFG = { texts: {}, playlistUrl: '', recommendUrl: '' };
+    var TEXTS = CFG.texts;
+
+    var state = {
+      home: null,
+      items: [],
+      inputType: 'query',
+      selected: null,
+      showAll: false,
+      busy: false,
+      screen: 'boot',
+      depth: 0,      // 画面1より先に積んだ履歴の数（0 か 1）
+      recommendMore: false, // true のあいだ、おすすめボタンは「もっと見る」として働く
+      recommendReady: false,
+      homeNotice: '', // 画面1のお知らせに出している文言キー（受付停止・検索休止）
+      listened: {}   // 管理人が聞いた曲の動画ID → true（最近追加された曲の分だけ）
+    };
+    var anonId = getAnonId();
+
+    function $(id) { return document.getElementById(id); }
+    function t(key) { return TEXTS[key] != null ? String(TEXTS[key]) : ''; }
+    function errText(key) { return t(key) || t('error_general'); }
+
+    // ---------- 通信（GASのAPIを fetch で呼ぶ） ----------
+
+    /**
+     * GAS の API を呼んで JSON を受け取る。
+     * POST は Content-Type: text/plain で JSON 文字列を送る（CORS の事前確認を起こさないため）。
+     * 通信の失敗・時間切れ・JSONでない応答は reject になる。
+     */
+    function api(action, data, isPost) {
+      var body = { action: action };
+      Object.keys(data || {}).forEach(function (k) { if (data[k] != null) body[k] = data[k]; });
+      var ctrl = window.AbortController ? new AbortController() : null;
+      var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, isPost ? POST_TIMEOUT_MS : GET_TIMEOUT_MS) : 0;
+      var url = API_URL;
+      var opt = { method: isPost ? 'POST' : 'GET', redirect: 'follow', credentials: 'omit' };
+      if (ctrl) opt.signal = ctrl.signal;
+      if (isPost) {
+        opt.headers = { 'Content-Type': 'text/plain;charset=utf-8' };
+        opt.body = JSON.stringify(body);
+      } else {
+        url += (url.indexOf('?') < 0 ? '?' : '&') + new URLSearchParams(body).toString();
+      }
+      return fetch(url, opt).then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      }).then(function (r) {
+        clearTimeout(timer);
+        if (!r || typeof r !== 'object') throw new Error('bad response');
+        return r;
+      }, function (err) {
+        clearTimeout(timer);
+        throw err;
+      });
+    }
+    function apiGet(action, data) { return api(action, data, false); }
+    function apiPost(action, data) { return api(action, data, true); }
+
+    /** 利用ログ。表示と並行して送り、結果は待たない */
+    function logEvent(ev) {
+      apiPost('log', { event: ev, src: SRC, anon: anonId }).catch(function () {});
+    }
+
+    /** 匿名ID（ブラウザによっては保存できない・消えることがある。値は概算用） */
+    function getAnonId() {
+      try {
+        var id = localStorage.getItem('bgmreq_anon');
+        if (!id || !/^[A-Za-z0-9][A-Za-z0-9-]{7,63}$/.test(id)) {
+          var bytes = new Uint8Array(16);
+          crypto.getRandomValues(bytes);
+          id = Array.prototype.map.call(bytes, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+          localStorage.setItem('bgmreq_anon', id);
+        }
+        return id;
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function loadCachedConfig() {
+      try {
+        var c = JSON.parse(localStorage.getItem(CONFIG_STORE) || 'null');
+        if (c && c.texts && typeof c.texts === 'object') return c;
+      } catch (e) { /* 読めなければ使わない */ }
+      return null;
+    }
+
+    function saveConfig(c) {
+      try {
+        localStorage.setItem(CONFIG_STORE, JSON.stringify({
+          texts: c.texts, playlistUrl: c.playlistUrl || '', recommendUrl: c.recommendUrl || ''
+        }));
+      } catch (e) { /* 保存できなくても動く */ }
+    }
+
+    function useConfig(c) {
+      CFG = { texts: Object.assign({}, c.texts || {}), playlistUrl: c.playlistUrl || '', recommendUrl: c.recommendUrl || '' };
+      TEXTS = CFG.texts;
+    }
+
+    // ---------- 表示の部品（文字列はすべて textContent で入れる） ----------
+
+    function applyTexts() {
+      document.querySelectorAll('[data-t]').forEach(function (el) {
+        if (el.getAttribute('aria-busy') === 'true') return; // 通信中のボタンは「読み込み中…」のまま
+        el.textContent = t(el.getAttribute('data-t'));
+      });
+      // 「最近追加された曲」の横の説明（{mark} を印に置き換える）
+      $('listened-legend').textContent = t('listened_legend').split('{mark}').join(t('listened_mark'));
+      $('q').placeholder = t('input_placeholder');
+      document.title = ADMIN_KEY && state.screen === 'admin'
+        ? t('admin_page_title') + ' - ' + t('page_title')
+        : (t('page_title') || document.title);
+    }
+
+    function thumbEl(v) {
+      if (!v.thumb) {
+        var ph = document.createElement('span');
+        ph.className = 'thumb';
+        return ph;
+      }
+      var img = document.createElement('img');
+      img.className = 'thumb';
+      img.src = v.thumb;
+      img.alt = '';
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      img.width = 320;
+      img.height = 180;
+      return img;
+    }
+
+    function metaEl(v) {
+      var meta = document.createElement('span');
+      meta.className = 'track-meta';
+      var title = document.createElement('span');
+      title.className = 'track-title';
+      title.textContent = v.title;
+      meta.appendChild(title);
+      if (v.channel) {
+        var ch = document.createElement('span');
+        ch.className = 'track-ch';
+        ch.textContent = v.channel;
+        meta.appendChild(ch);
+      }
+      return meta;
+    }
+
+    function videoUrl(id) { return 'https://www.youtube.com/watch?v=' + encodeURIComponent(id); }
+
+    /** 管理人が聞いた印 */
+    function markEl() {
+      var m = document.createElement('span');
+      m.className = 'mark';
+      m.setAttribute('role', 'img');
+      m.setAttribute('aria-label', t('listened_label'));
+      m.title = t('listened_label');
+      m.textContent = t('listened_mark');
+      return m;
+    }
+
+    /** 曲の行。tag が 'a' なら動画へのリンク、'button' なら選択用 */
+    function trackEl(v, tag) {
+      var el = document.createElement(tag);
+      el.className = 'track';
+      if (tag === 'a') {
+        el.href = videoUrl(v.id);
+        el.target = '_blank';
+        el.rel = 'noopener';
+      } else {
+        el.type = 'button';
+      }
+      el.appendChild(thumbEl(v));
+      el.appendChild(metaEl(v));
+      return el;
+    }
+
+    function setNotice(el, text, isError) {
+      el.textContent = text || '';
+      el.classList.toggle('is-error', !!isError);
+      el.hidden = !text;
+    }
+
+    function show(name, focusId) {
+      ['boot', 'home', 'results', 'done', 'admin'].forEach(function (n) { $('screen-' + n).hidden = n !== name; });
+      state.screen = name;
+      window.scrollTo(0, 0);
+      if (focusId) {
+        var f = $(focusId);
+        if (f) f.focus({ preventScroll: true });
+      }
+    }
+
+    function setBusy(btn, on) {
+      state.busy = on;
+      btn.setAttribute('aria-busy', on ? 'true' : 'false');
+      btn.textContent = on ? t('loading') : t(btn.getAttribute('data-t'));
+      syncControls();
+    }
+
+    function syncControls() {
+      var closed = !!(state.home && state.home.closed);
+      $('q').disabled = closed;
+      $('search-btn').disabled = closed || state.busy || !$('q').value.trim();
+      $('add-btn').disabled = state.busy || !state.selected;
+    }
+
+    // ---------- 起動中の表示（文言がまだ届いていないとき） ----------
+
+    function showBoot() {
+      $('boot-status').textContent = t('loading') || FALLBACK.loading;
+      $('boot-status').hidden = false;
+      $('boot-error').hidden = true;
+      $('boot-retry').hidden = true;
+      $('screen-boot').setAttribute('aria-busy', 'true');
+      show('boot');
+    }
+
+    function bootError() {
+      $('boot-status').hidden = true;
+      setNotice($('boot-error'), FALLBACK.boot_error, true);
+      $('boot-retry').textContent = FALLBACK.retry;
+      $('boot-retry').hidden = false;
+      $('screen-boot').setAttribute('aria-busy', 'false');
+      show('boot');
+    }
+
+    $('boot-retry').addEventListener('click', function () { location.reload(); });
+
+    // ---------- 端末の「戻る」への対応 ----------
+    // 画面2に進むときに履歴を1つ積み、画面3はその履歴を置き換える。
+    // こうすると、画面2・画面3のどちらで「戻る」を押しても画面1に戻る（サイトから出ていかない）。
+
+    function pushScreen(name) {
+      try {
+        if (state.depth > 0) history.replaceState({ screen: name }, '');
+        else { history.pushState({ screen: name }, ''); state.depth = 1; }
+      } catch (e) { /* 履歴が使えなくても画面の切り替えはできる */ }
+    }
+
+    /** 画面内のボタンで画面1に戻る。積んだ履歴があれば、端末の「戻る」と同じ道筋で戻す */
+    function goHome(clearInput, focusInput) {
+      state.afterHome = { clear: clearInput, focus: focusInput };
+      if (state.depth > 0) {
+        try { history.back(); } catch (e) { /* 下の保険で戻す */ }
+        // 履歴の戻りが効かなかったときの保険
+        setTimeout(function () { if (state.screen !== 'home') arriveHome(); }, 700);
+      } else {
+        arriveHome();
+      }
+    }
+
+    /** 画面1を表示する。直前が画面3なら入力欄と候補を消す */
+    function arriveHome() {
+      var opt = state.afterHome || {};
+      state.afterHome = null;
+      state.depth = 0;
+      if (opt.clear || state.screen === 'done') {
+        $('q').value = '';
+        state.items = [];
+        state.selected = null;
+      }
+      syncControls();
+      show('home');
+      if (opt.focus) $('q').focus({ preventScroll: true });
+    }
+
+    /** 端末の「戻る」「進む」で履歴が変わったとき */
+    function onHistoryChange(e) {
+      if (state.screen === 'boot' || state.screen === 'admin') return;
+      var s = e && e.state;
+      if (!s || !s.screen || s.screen === 'home') { arriveHome(); return; }
+      // 「進む」で戻ってきたときは、表示できる中身があるときだけ画面を出す
+      if (s.screen === 'results' && state.items.length) { state.depth = 1; show('results'); return; }
+      if (s.screen === 'done' && $('done-track').firstChild) { state.depth = 1; show('done'); return; }
+      arriveHome();
+    }
+
+    /** フッター。文言シートの contact_email が空なら出さない */
+    function renderFooter() {
+      var mail = t('contact_email').trim();
+      var ok = /^[^\s@]+@[^\s@]+$/.test(mail);
+      var a = $('contact-link');
+      if (ok) {
+        a.href = 'mailto:' + mail;
+        a.textContent = mail;
+      }
+      $('footer').hidden = !ok;
+    }
+
+    /** 「プレイリストを見る」の表示。URLがなければ隠す */
+    function setPlaylistLinks(url) {
+      document.querySelectorAll('.js-playlist').forEach(function (a) {
+        a.hidden = !url;
+        if (url) a.href = url;
+      });
+    }
+
+    // ---------- 画面1 ----------
+
+    function setHomeNotice(key) {
+      state.homeNotice = key || '';
+      setNotice($('home-notice'), key ? t(key) : '', false);
+    }
+
+    function renderHome(d) {
+      state.home = d;
+      state.listened = {};
+      (Array.isArray(d.listened) ? d.listened : []).forEach(function (id) { state.listened[id] = true; });
+
+      setPlaylistLinks(d.playlistUrl);
+
+      if (d.closed) setHomeNotice('error_closed');
+      else if (d.searchPaused) setHomeNotice('error_search_paused');
+
+      renderRecent();
+
+      var more = $('today-more');
+      more.textContent = '';
+      if (d.today) {
+        fillTodayCard($('today-card'), d.today);
+        (Array.isArray(d.todayMore) ? d.todayMore : []).forEach(function (v) {
+          var a = document.createElement('a');
+          a.className = 'today';
+          a.target = '_blank';
+          a.rel = 'noopener';
+          fillTodayCard(a, v);
+          more.appendChild(a);
+        });
+        $('today').hidden = false;
+      }
+      setupRecommend(more.childNodes.length > 0);
+      syncControls();
+    }
+
+    function fillTodayCard(a, v) {
+      a.textContent = '';
+      a.href = videoUrl(v.id);
+      a.appendChild(thumbEl(v));
+      a.appendChild(metaEl(v));
+    }
+
+    /**
+     * おすすめボタンの準備。残りの曲があれば「もっと見る」として出し、なければ最初からプレイリストへのリンクにする。
+     * おすすめ用プレイリストのURLがなければ出さない。
+     */
+    function setupRecommend(hasMore) {
+      state.recommendReady = true;
+      state.recommendMore = hasMore;
+      paintRecommend();
+    }
+
+    function paintRecommend() {
+      var a = $('recommend-link');
+      if (!CFG.recommendUrl) { a.hidden = true; return; }
+      a.href = CFG.recommendUrl;
+      if (state.recommendMore) {
+        a.textContent = t('recommend_more_button');
+        a.setAttribute('aria-expanded', 'false');
+        a.setAttribute('aria-controls', 'today-more');
+      } else {
+        a.textContent = t('recommend_button');
+        a.removeAttribute('aria-expanded');
+        a.removeAttribute('aria-controls');
+      }
+      a.hidden = false;
+    }
+
+    function renderRecent() {
+      var d = state.home;
+      if (!d || !Array.isArray(d.recent)) { $('recent').hidden = true; return; }
+      var list = $('recent-list');
+      list.textContent = '';
+      d.recent.forEach(function (v) {
+        var li = document.createElement('li');
+        var row = trackEl(v, 'a');
+        if (state.listened[v.id]) {
+          row.classList.add('has-mark');
+          row.appendChild(markEl());
+        }
+        li.appendChild(row);
+        list.appendChild(li);
+      });
+      $('recent-empty').hidden = d.recent.length > 0;
+      $('recent').hidden = false;
+    }
+
+    /** 追加した曲を手元の「最近追加」に反映（再読み込みはしない） */
+    function prependRecent(v) {
+      var d = state.home;
+      if (!d || !Array.isArray(d.recent)) return;
+      d.recent = [v].concat(d.recent.filter(function (x) { return x.id !== v.id; })).slice(0, d.recentCount || 5);
+      renderRecent();
+    }
+
+    // ---------- 画面2 ----------
+
+    function openResults(items, inputType, emptyText) {
+      state.items = items;
+      state.inputType = inputType === 'url' ? 'url' : 'query';
+      // URL入力で1件だけなら最初から選んでおく
+      state.selected = (state.inputType === 'url' && items.length === 1) ? items[0].id : null;
+      state.showAll = items.length <= PAGE;
+      setNotice($('results-notice'), emptyText || '', false);
+      renderResults();
+      show('results', 'results-heading');
+      pushScreen('results');
+    }
+
+    function renderResults() {
+      var list = $('results-list');
+      list.textContent = '';
+      var visible = state.showAll ? state.items : state.items.slice(0, PAGE);
+      visible.forEach(function (v) {
+        var li = document.createElement('li');
+        var b = trackEl(v, 'button');
+        b.setAttribute('aria-pressed', String(v.id === state.selected));
+        b.addEventListener('click', function () {
+          state.selected = v.id;
+          list.querySelectorAll('.track').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+          setNotice($('results-notice'), '', false);
+          syncControls();
+        });
+        li.appendChild(b);
+        list.appendChild(li);
+      });
+      $('more-btn').hidden = state.showAll;
+      $('addbar').hidden = state.items.length === 0;
+      syncControls();
+    }
+
+    // ---------- 操作 ----------
+
+    $('q').addEventListener('input', syncControls);
+
+    $('lookup-form').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var q = $('q').value.trim();
+      if (!q || state.busy || (state.home && state.home.closed)) return;
+      var btn = $('search-btn');
+      setNotice($('home-notice'), '', false);
+      state.homeNotice = '';
+      setBusy(btn, true);
+      apiPost('lookup', { input: q, src: SRC, anon: anonId }).then(function (r) {
+        if (r.ok) openResults(r.items || [], r.inputType, '');
+        else if (r.error === 'not_found') openResults([], r.inputType, t('not_found'));
+        else setNotice($('home-notice'), errText(r.error), true);
+      }).catch(function () {
+        setNotice($('home-notice'), t('error_general'), true);
+      }).then(function () {
+        setBusy(btn, false);
+      });
+    });
+
+    $('more-btn').addEventListener('click', function () {
+      state.showAll = true;
+      renderResults();
+    });
+
+    $('back-btn').addEventListener('click', function () {
+      goHome(false, true);
+    });
+
+    $('add-btn').addEventListener('click', function () {
+      if (!state.selected || state.busy) return;
+      var btn = $('add-btn');
+      var id = state.selected;
+      setNotice($('results-notice'), '', false);
+      setBusy(btn, true);
+      apiPost('add', { videoId: id, inputType: state.inputType, src: SRC, anon: anonId }).then(function (r) {
+        if (r.ok && r.video) {
+          var box = $('done-track');
+          box.textContent = '';
+          box.appendChild(trackEl(r.video, 'a'));
+          prependRecent(r.video);
+          show('done', 'done-heading');
+          pushScreen('done');
+        } else {
+          setNotice($('results-notice'), errText(r.error), true);
+        }
+      }).catch(function () {
+        setNotice($('results-notice'), t('error_general'), true);
+      }).then(function () {
+        setBusy(btn, false);
+      });
+    });
+
+    // 「最初の画面に戻る」：入力と候補を消す。入力欄にはフォーカスしない（スマホでキーボードが開かないように）
+    $('home-btn').addEventListener('click', function () {
+      goHome(true, false);
+    });
+
+    document.querySelectorAll('.js-playlist').forEach(function (a) {
+      a.addEventListener('click', function () { logEvent('playlist_view'); });
+    });
+
+    // おすすめボタン：1回目は残りの曲を開いてリンクに切り替える。2回目以降はプレイリストを開く
+    $('recommend-link').addEventListener('click', function (ev) {
+      if (state.recommendMore) {
+        ev.preventDefault();
+        state.recommendMore = false;
+        $('today-more').hidden = false;
+        paintRecommend();
+        logEvent('recommend_more');
+        return;
+      }
+      logEvent('recommend_view');
+    });
+
+    // ---------- 管理画面 ----------
+
+    function setAdminNotice(text, isError) { setNotice($('admin-notice'), text, isError); }
+
+    function adminErrText(r) {
+      var e = r && r.error;
+      if (e === 'error_admin') return t('admin_error_key');
+      if (e === 'error_not_recent') return t('admin_error_not_recent');
+      return errText(e);
+    }
+
+    function renderAdmin(items) {
+      var list = $('admin-list');
+      list.textContent = '';
+      $('admin-empty').hidden = items.length > 0;
+      items.forEach(function (v) {
+        var li = document.createElement('li');
+        var row = document.createElement('div');
+        row.className = 'admin-row';
+
+        var a1 = document.createElement('a');
+        a1.className = 'thumb-link';
+        a1.href = videoUrl(v.id);
+        a1.target = '_blank';
+        a1.rel = 'noopener';
+        a1.appendChild(thumbEl(v));
+        row.appendChild(a1);
+
+        var a2 = document.createElement('a');
+        a2.className = 'track-meta';
+        a2.href = videoUrl(v.id);
+        a2.target = '_blank';
+        a2.rel = 'noopener';
+        a2.appendChild(metaEl(v));
+        row.appendChild(a2);
+
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn toggle';
+        function paint() {
+          b.setAttribute('aria-pressed', String(!!v.listened));
+          b.textContent = t(v.listened ? 'admin_button_done' : 'admin_button');
+        }
+        paint();
+        b.addEventListener('click', function () {
+          if (b.disabled) return;
+          var next = !v.listened;
+          b.disabled = true;
+          b.setAttribute('aria-busy', 'true');
+          setAdminNotice('', false);
+          apiPost('admin_listened', { key: ADMIN_KEY, videoId: v.id, on: next }).then(function (r) {
+            if (r.ok) { v.listened = r.listened; paint(); }
+            else setAdminNotice(adminErrText(r), true);
+          }).catch(function () {
+            setAdminNotice(t('error_general'), true);
+          }).then(function () {
+            b.disabled = false;
+            b.setAttribute('aria-busy', 'false');
+          });
+        });
+        row.appendChild(b);
+
+        li.appendChild(row);
+        list.appendChild(li);
+      });
+    }
+
+    // ---------- 起動 ----------
+
+    /** 画面1を出して、表示データを読みにいく */
+    function startHome() {
+      applyTexts();
+      renderFooter();
+      setPlaylistLinks(CFG.playlistUrl);
+      // おすすめボタンは、残りの曲があるか分かってから出す（下の home の後）
+      syncControls();
+      try { history.replaceState({ screen: 'home' }, ''); } catch (e) { /* 使えなくても動く */ }
+      window.addEventListener('popstate', onHistoryChange);
+      show('home');
+      // 利用ログは表示と並行して送り、結果は待たない
+      logEvent('page_view');
+      apiGet('home', { src: SRC, anon: anonId }).then(function (r) {
+        if (r.ok && r.data) renderHome(r.data);
+      }).catch(function () {
+        // 通信そのものに失敗したときだけ知らせる（入力欄はそのまま使える）
+        if (!state.homeNotice && $('home-notice').hidden) setNotice($('home-notice'), t('error_general'), true);
+      }).then(function () {
+        if (!state.recommendReady) setupRecommend(false); // 取得に失敗したときはリンクとして出す
+        document.querySelectorAll('.skeleton').forEach(function (el) { el.hidden = true; });
+      });
+    }
+
+    /** 前回の文言で表示した後に新しい文言が届いたら、表示を差し替える */
+    function refreshConfig(c) {
+      useConfig(c);
+      applyTexts();
+      renderFooter();
+      setPlaylistLinks(state.home && state.home.playlistUrl ? state.home.playlistUrl : CFG.playlistUrl);
+      if (state.recommendReady) paintRecommend();
+      if (state.homeNotice) setHomeNotice(state.homeNotice);
+      if (state.home) renderRecent(); // 印の文字・説明
+    }
+
+    /** 管理画面：合言葉が合えば一覧を出す。合わなければ普通のトップを出す */
+    function startAdmin(configP, cached) {
+      showBoot();
+      Promise.all([
+        configP.catch(function () { return null; }),
+        apiPost('admin_songs', { key: ADMIN_KEY }).catch(function () { return null; })
+      ]).then(function (res) {
+        var c = res[0] && res[0].ok ? res[0] : cached;
+        var r = res[1];
+        if (res[0] && res[0].ok) saveConfig(res[0]);
+        if (!c) { bootError(); return; }
+        useConfig(c);
+        if (r && r.ok) {
+          Object.assign(TEXTS, r.texts || {});
+          state.screen = 'admin';
+          applyTexts();
+          show('admin');
+          renderAdmin(r.items || []);
+        } else if (r && r.error === 'error_admin') {
+          ADMIN_KEY = '';
+          startHome();
+        } else {
+          bootError();
+        }
+      });
+    }
+
+    var cached = loadCachedConfig();
+    if (cached) useConfig(cached); // 起動中の表示にも前回の文言を使う
+    var configP = apiGet('config');
+
+    if (ADMIN_KEY) {
+      startAdmin(configP, cached);
+    } else if (cached) {
+      // 2回目以降：前回の文言ですぐ表示し、新しい文言が届いたら差し替える
+      startHome();
+      configP.then(function (c) {
+        if (c.ok) { saveConfig(c); refreshConfig(c); }
+      }).catch(function () { /* 前回の文言のまま使う */ });
+    } else {
+      // 初回：文言が届くまで「読み込み中…」を出す
+      showBoot();
+      configP.then(function (c) {
+        if (!c.ok) throw new Error(c.error || 'config');
+        saveConfig(c);
+        useConfig(c);
+        startHome();
+      }).catch(bootError);
+    }
+  })();
+  </script>
+</body>
+</html>
