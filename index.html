@@ -428,10 +428,26 @@
       });
       // 「最近追加された曲」の横の説明（{mark} を印に置き換える）
       $('listened-legend').textContent = t('listened_legend').split('{mark}').join(t('listened_mark'));
-      $('q').placeholder = t('input_placeholder');
+      $('q').placeholder = pickPlaceholder();
       document.title = ADMIN_KEY && state.screen === 'admin'
         ? t('admin_page_title') + ' - ' + t('page_title')
         : (t('page_title') || document.title);
+    }
+
+    /**
+     * 入力欄の薄字。文言シートの input_placeholder を改行で区切ると、開くたびにその中から1つをランダムに出す。
+     * 同じ文言のあいだは選び直さない（前回の文言→新しい文言の差し替えでちらつかないように）。
+     */
+    var placeholderSrc = null;
+    var placeholderPick = '';
+    function pickPlaceholder() {
+      var src = t('input_placeholder');
+      if (src !== placeholderSrc) {
+        var list = src.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+        placeholderSrc = src;
+        placeholderPick = list.length ? list[Math.floor(Math.random() * list.length)] : '';
+      }
+      return placeholderPick;
     }
 
     function thumbEl(v) {
