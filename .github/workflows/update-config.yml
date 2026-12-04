@@ -1,5 +1,7 @@
-# 文言シートの写し（config.json）を GAS の API から取ってきて、変わっていたらコミットする。
-# 画面（index.html）は初回表示でこの写しを使い、GAS の最新の文言が届いたら差し替える。
+# 画面が初回表示で使う写しを GAS の API から取ってきて、変わっていたらコミットする。
+#   config.json … 文言シートの文言（action=config）
+#   pool.json   … おすすめ曲の抽選用の一覧（action=pool。おすすめ用プレイリストの再生できる曲）
+# 画面は写しですぐ表示し、文言は GAS の最新が届いたら差し替える。
 # 1時間ごとに自動で動く。Actions タブの「Run workflow」で今すぐ動かすこともできる。
 name: Update config snapshot
 
@@ -21,31 +23,55 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch config from Apps Script
+      - name: Fetch snapshots from Apps Script
         run: |
           API_URL=$(grep -oE "https://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec" index.html | head -n 1)
           test -n "$API_URL"
-          curl -fsSL --retry 3 --max-time 60 "$API_URL?action=config" -o config.tmp.json
+          # 片方の取得に失敗しても、もう片方は更新する
+          curl -fsSL --retry 3 --max-time 120 "$API_URL?action=config" -o config.tmp.json || echo "::warning::config の取得に失敗"
+          curl -fsSL --retry 3 --max-time 300 "$API_URL?action=pool" -o pool.tmp.json || echo "::warning::pool の取得に失敗"
           python3 - <<'PY'
-          import json
-          d = json.load(open('config.tmp.json', encoding='utf-8'))
-          assert d.get('ok') is True and isinstance(d.get('texts'), dict) and d['texts'], 'bad config'
-          out = {'ok': True, 'texts': d['texts'],
-                 'playlistUrl': d.get('playlistUrl', ''), 'recommendUrl': d.get('recommendUrl', '')}
-          with open('config.json', 'w', encoding='utf-8') as f:
-              json.dump(out, f, ensure_ascii=False, indent=1, sort_keys=True)
-              f.write('\n')
+          import json, os
+
+          def load(path):
+              try:
+                  with open(path, encoding='utf-8') as f:
+                      return json.load(f)
+              except Exception as e:
+                  print('::warning::' + path + ' を読めない: ' + str(e))
+                  return None
+
+          d = load('config.tmp.json')
+          if d and d.get('ok') is True and isinstance(d.get('texts'), dict) and d['texts']:
+              out = {'ok': True, 'texts': d['texts'], 'playlistUrl': d.get('playlistUrl', '')}
+              with open('config.json', 'w', encoding='utf-8') as f:
+                  json.dump(out, f, ensure_ascii=False, indent=1, sort_keys=True)
+                  f.write('\n')
+          elif d is not None:
+              print('::warning::config の中身がおかしいので更新しない')
+
+          p = load('pool.tmp.json')
+          if p and p.get('ok') is True and isinstance(p.get('items'), list):
+              items = [{'id': str(v.get('id', '')), 'title': str(v.get('title', '')), 'channel': str(v.get('channel', ''))}
+                       for v in p['items'] if isinstance(v, dict) and v.get('id')]
+              with open('pool.json', 'w', encoding='utf-8') as f:
+                  json.dump({'ok': True, 'items': items}, f, ensure_ascii=False, separators=(',', ':'))
+                  f.write('\n')
+          elif p is not None:
+              print('::warning::pool の中身がおかしいので更新しない')
           PY
-          rm -f config.tmp.json
+          rm -f config.tmp.json pool.tmp.json
 
       - name: Commit if changed
         run: |
-          git add config.json
+          for f in config.json pool.json; do
+            if [ -f "$f" ]; then git add "$f"; fi
+          done
           if git diff --cached --quiet; then
-            echo "config.json に変更なし"
+            echo "写しに変更なし"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Update config snapshot"
+          git commit -m "Update snapshots (config / pool)"
           git push
