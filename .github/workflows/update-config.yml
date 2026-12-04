@@ -1,0 +1,51 @@
+# 文言シートの写し（config.json）を GAS の API から取ってきて、変わっていたらコミットする。
+# 画面（index.html）は初回表示でこの写しを使い、GAS の最新の文言が届いたら差し替える。
+# 1時間ごとに自動で動く。Actions タブの「Run workflow」で今すぐ動かすこともできる。
+name: Update config snapshot
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-config
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch config from Apps Script
+        run: |
+          API_URL=$(grep -oE "https://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec" index.html | head -n 1)
+          test -n "$API_URL"
+          curl -fsSL --retry 3 --max-time 60 "$API_URL?action=config" -o config.tmp.json
+          python3 - <<'PY'
+          import json
+          d = json.load(open('config.tmp.json', encoding='utf-8'))
+          assert d.get('ok') is True and isinstance(d.get('texts'), dict) and d['texts'], 'bad config'
+          out = {'ok': True, 'texts': d['texts'],
+                 'playlistUrl': d.get('playlistUrl', ''), 'recommendUrl': d.get('recommendUrl', '')}
+          with open('config.json', 'w', encoding='utf-8') as f:
+              json.dump(out, f, ensure_ascii=False, indent=1, sort_keys=True)
+              f.write('\n')
+          PY
+          rm -f config.tmp.json
+
+      - name: Commit if changed
+        run: |
+          git add config.json
+          if git diff --cached --quiet; then
+            echo "config.json に変更なし"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update config snapshot"
+          git push
