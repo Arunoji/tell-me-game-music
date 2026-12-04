@@ -1,7 +1,6 @@
 {
  "ok": true,
  "playlistUrl": "https://www.youtube.com/playlist?list=PLa4SIF_fQ5Ug",
- "recommendUrl": "https://www.youtube.com/playlist?list=PLdebbv9PMf_w",
  "texts": {
   "add_button": "この曲を教える",
   "back_button": "戻る",
@@ -32,8 +31,7 @@
   "playlist_button": "みんなの好きな曲を見る",
   "recent_empty": "まだ曲が届いていません。一番乗りはあなた",
   "recent_heading": "最近追加された曲",
-  "recommend_button": "もっともっと見る",
-  "recommend_more_button": "おすすめ曲をもっと見る",
+  "reroll_button": "別の曲にする",
   "results_heading": "検索結果",
   "rules": "子どもの頃に遊んだゲームでも、昨日始めたゲームでも。\nあなたの好きなゲーム音楽ならなんでも。\n何曲でもどうぞ。",
   "search_button": "検索",
