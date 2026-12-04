@@ -1029,9 +1029,22 @@
     } else if (cached) {
       // 2回目以降：前回の文言ですぐ表示し、新しい文言が届いたら差し替える
       startHome();
+      var freshDone = false;
       configP.then(function (c) {
-        if (c.ok) { saveConfig(c); refreshConfig(c); }
+        if (c.ok) { freshDone = true; saveConfig(c); refreshConfig(c); }
       }).catch(function () { /* 前回の文言のまま使う */ });
+      // 前回の文言にない新しい文言キー（ボタンを足したときなど）は、GAS を待つ間だけ写しで埋める（空欄にしないため）
+      fetch('config.json', { cache: 'no-cache' }).then(function (r) {
+        return r.ok ? r.json() : null;
+      }).then(function (snap) {
+        if (freshDone || !snap || !snap.ok || !snap.texts) return;
+        var merged = Object.assign({}, CFG.texts);
+        var added = false;
+        Object.keys(snap.texts).forEach(function (k) {
+          if (!Object.prototype.hasOwnProperty.call(merged, k)) { merged[k] = snap.texts[k]; added = true; }
+        });
+        if (added) refreshConfig({ texts: merged, playlistUrl: CFG.playlistUrl });
+      }).catch(function () { /* 写しがなくても GAS を待つ */ });
     } else {
       // 初回：同じサイトに置いた文言の写し（config.json。GitHub Actions が1時間ごとに更新）ですぐ表示し、
       // GAS から最新の文言が届いたら差し替える。写しが読めなければ、GAS の文言が届くまで「読み込み中…」を出す。
