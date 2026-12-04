@@ -154,7 +154,8 @@
     .today { display: block; color: inherit; text-decoration: none; }
     .today .thumb { width: 100%; }
     .today .track-title { margin-top: 10px; font-size: 16px; }
-    .today-more { display: flex; flex-direction: column; gap: 24px; margin-top: 24px; }
+    .today.is-new { animation: pick-in .25s ease-out; } /* 「別の曲にする」で差し替えたとき */
+    @keyframes pick-in { from { opacity: 0; } to { opacity: 1; } }
 
     /* 画面2 */
     .back { align-self: flex-start; min-height: 44px; padding: 0 16px; font-size: 16px; }
@@ -181,7 +182,7 @@
     .skeleton .today-thumb { width: 100%; aspect-ratio: 16 / 9; }
     @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
     @media (prefers-reduced-motion: reduce) {
-      .sk { animation: none; }
+      .sk, .today.is-new { animation: none; }
     }
 
     /* 起動中（文言がまだ届いていないとき）の表示 */
@@ -224,7 +225,7 @@
         <p data-t="rules"></p>
       </div>
 
-      <div class="skeleton" aria-busy="true">
+      <div class="skeleton" id="recent-skeleton" aria-busy="true">
         <section>
           <h2 data-t="recent_heading"></h2>
           <ul class="tracks" aria-hidden="true">
@@ -243,7 +244,7 @@
 
       <a class="btn btn-secondary js-playlist" target="_blank" rel="noopener" data-t="playlist_button" hidden></a>
 
-      <div class="skeleton" aria-hidden="true">
+      <div class="skeleton" id="today-skeleton" aria-hidden="true">
         <section>
           <h2 data-t="today_heading"></h2>
           <span class="sk today-thumb"></span>
@@ -253,13 +254,11 @@
 
       <section id="today" hidden>
         <h2 data-t="today_heading"></h2>
-        <a class="today" id="today-card" target="_blank" rel="noopener"></a>
-        <!-- 「おすすめ曲をもっと見る」で開く残りの曲 -->
-        <div class="today-more" id="today-more" hidden></div>
+        <a class="today" id="today-card" target="_blank" rel="noopener" aria-live="polite"></a>
       </section>
 
-      <!-- 1回目は残りの曲を開くボタン、2回目以降はおすすめ用プレイリストへのリンク（recommend_playlist_id が空なら出さない） -->
-      <a class="btn btn-secondary" id="recommend-link" target="_blank" rel="noopener" hidden></a>
+      <!-- おすすめ用プレイリストの別の曲に引き直す（一巡するまで同じ曲は出ない。曲が2曲未満なら出さない） -->
+      <button class="btn btn-secondary" id="reroll-btn" type="button" data-t="reroll_button" hidden></button>
 
       <footer class="footer" id="footer" hidden>
         <span data-t="contact_label"></span>
@@ -318,7 +317,7 @@
     var SRC = params.get('src') || '';         // 設置場所の区別（GAS側で検査する）
     var ADMIN_KEY = params.get('admin') || ''; // 管理画面の合言葉（GAS側で照合する）
 
-    var CFG = { texts: {}, playlistUrl: '', recommendUrl: '' };
+    var CFG = { texts: {}, playlistUrl: '' };
     var TEXTS = CFG.texts;
 
     var state = {
@@ -330,8 +329,6 @@
       busy: false,
       screen: 'boot',
       depth: 0,      // 画面1より先に積んだ履歴の数（0 か 1）
-      recommendMore: false, // true のあいだ、おすすめボタンは「もっと見る」として働く
-      recommendReady: false,
       homeNotice: '', // 画面1のお知らせに出している文言キー（受付停止・検索休止）
       listened: {}   // 管理人が聞いた曲の動画ID → true（最近追加された曲の分だけ）
     };
@@ -409,13 +406,13 @@
     function saveConfig(c) {
       try {
         localStorage.setItem(CONFIG_STORE, JSON.stringify({
-          texts: c.texts, playlistUrl: c.playlistUrl || '', recommendUrl: c.recommendUrl || ''
+          texts: c.texts, playlistUrl: c.playlistUrl || ''
         }));
       } catch (e) { /* 保存できなくても動く */ }
     }
 
     function useConfig(c) {
-      CFG = { texts: Object.assign({}, c.texts || {}), playlistUrl: c.playlistUrl || '', recommendUrl: c.recommendUrl || '' };
+      CFG = { texts: Object.assign({}, c.texts || {}), playlistUrl: c.playlistUrl || '' };
       TEXTS = CFG.texts;
     }
 
@@ -651,22 +648,6 @@
       else if (d.searchPaused) setHomeNotice('error_search_paused');
 
       renderRecent();
-
-      var more = $('today-more');
-      more.textContent = '';
-      if (d.today) {
-        fillTodayCard($('today-card'), d.today);
-        (Array.isArray(d.todayMore) ? d.todayMore : []).forEach(function (v) {
-          var a = document.createElement('a');
-          a.className = 'today';
-          a.target = '_blank';
-          a.rel = 'noopener';
-          fillTodayCard(a, v);
-          more.appendChild(a);
-        });
-        $('today').hidden = false;
-      }
-      setupRecommend(more.childNodes.length > 0);
       syncControls();
     }
 
@@ -677,30 +658,103 @@
       a.appendChild(metaEl(v));
     }
 
-    /**
-     * おすすめボタンの準備。残りの曲があれば「もっと見る」として出し、なければ最初からプレイリストへのリンクにする。
-     * おすすめ用プレイリストのURLがなければ出さない。
-     */
-    function setupRecommend(hasMore) {
-      state.recommendReady = true;
-      state.recommendMore = hasMore;
-      paintRecommend();
+    // ---------- おすすめ曲（おすすめ用プレイリストから抽選） ----------
+    // 一覧は同じサイトの pool.json（GitHub Actions が1時間ごとに更新）を先に読み、だめなら GAS の pool を使う。
+    // 抽選はブラウザの中だけで行う。まだ出していない曲の順番（袋）をブラウザに覚えておき、
+    // 全曲が一巡するまで同じ曲は出さない。袋が空になったら入れ直す（直前の曲は続けて出さない）。
+
+    var BAG_STORE = 'bgmreq_bag';
+    var pool = [];      // [{id, title, channel, thumb}]
+    var poolIndex = {}; // 動画ID → 曲
+    var bag = [];       // まだ出していない曲の動画ID（先頭から出す）
+    var currentPick = null;
+
+    function setPool(items) {
+      pool = [];
+      poolIndex = {};
+      (Array.isArray(items) ? items : []).forEach(function (v) {
+        if (!v || typeof v.id !== 'string' || !/^[A-Za-z0-9_-]{11}$/.test(v.id) || poolIndex[v.id]) return;
+        var x = {
+          id: v.id,
+          title: String(v.title || ''),
+          channel: String(v.channel || ''),
+          thumb: 'https://i.ytimg.com/vi/' + v.id + '/mqdefault.jpg'
+        };
+        pool.push(x);
+        poolIndex[v.id] = x;
+      });
+      return pool.length > 0;
     }
 
-    function paintRecommend() {
-      var a = $('recommend-link');
-      if (!CFG.recommendUrl) { a.hidden = true; return; }
-      a.href = CFG.recommendUrl;
-      if (state.recommendMore) {
-        a.textContent = t('recommend_more_button');
-        a.setAttribute('aria-expanded', 'false');
-        a.setAttribute('aria-controls', 'today-more');
-      } else {
-        a.textContent = t('recommend_button');
-        a.removeAttribute('aria-expanded');
-        a.removeAttribute('aria-controls');
+    function loadBag() {
+      try {
+        var b = JSON.parse(localStorage.getItem(BAG_STORE) || '[]');
+        return Array.isArray(b) ? b : [];
+      } catch (e) { return []; }
+    }
+
+    function saveBag() {
+      try { localStorage.setItem(BAG_STORE, JSON.stringify(bag)); } catch (e) { /* 覚えられなくても抽選はできる */ }
+    }
+
+    function shuffled(a) {
+      a = a.slice();
+      for (var i = a.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var tmp = a[i]; a[i] = a[j]; a[j] = tmp;
       }
-      a.hidden = false;
+      return a;
+    }
+
+    /** 次の1曲 */
+    function drawNext() {
+      var cur = currentPick && pool.length > 1 ? currentPick.id : '';
+      bag = bag.filter(function (id) { return poolIndex[id] && id !== cur; }); // 一覧から消えた曲・直前の曲を除く
+      if (!bag.length) {
+        bag = shuffled(pool.map(function (v) { return v.id; }));
+        if (cur && bag[0] === cur) bag.push(bag.shift()); // 直前の曲は新しい一巡の最後に回す
+      }
+      var id = bag.shift();
+      saveBag();
+      return poolIndex[id];
+    }
+
+    function showPick(v, animate) {
+      currentPick = v;
+      var a = $('today-card');
+      fillTodayCard(a, v);
+      if (animate) {
+        a.classList.remove('is-new');
+        void a.offsetWidth; // アニメーションをやり直す
+        a.classList.add('is-new');
+      }
+      $('today').hidden = false;
+      $('reroll-btn').hidden = pool.length < 2;
+    }
+
+    function poolFromGas() {
+      return apiGet('pool').then(function (r) { return !!(r.ok && setPool(r.items)); });
+    }
+
+    function loadPool() {
+      fetch('pool.json', { cache: 'no-cache' }).then(function (r) {
+        return r.ok ? r.json() : null;
+      }).then(function (d) {
+        return (d && d.ok && setPool(d.items)) ? true : poolFromGas();
+      }, function () {
+        return poolFromGas();
+      }).catch(function () {
+        return false;
+      }).then(function (ok) {
+        if (ok) {
+          bag = loadBag();
+          showPick(drawNext(), false);
+        } else {
+          $('today').hidden = true; // 一覧が取れなければ欄ごと出さない（従来どおり）
+          $('reroll-btn').hidden = true;
+        }
+        $('today-skeleton').hidden = true;
+      });
     }
 
     function renderRecent() {
@@ -831,17 +885,11 @@
       a.addEventListener('click', function () { logEvent('playlist_view'); });
     });
 
-    // おすすめボタン：1回目は残りの曲を開いてリンクに切り替える。2回目以降はプレイリストを開く
-    $('recommend-link').addEventListener('click', function (ev) {
-      if (state.recommendMore) {
-        ev.preventDefault();
-        state.recommendMore = false;
-        $('today-more').hidden = false;
-        paintRecommend();
-        logEvent('recommend_more');
-        return;
-      }
-      logEvent('recommend_view');
+    // 「別の曲にする」：おすすめ曲を引き直す
+    $('reroll-btn').addEventListener('click', function () {
+      if (pool.length < 2) return;
+      showPick(drawNext(), true);
+      logEvent('reroll');
     });
 
     // ---------- 管理画面 ----------
@@ -918,21 +966,20 @@
       applyTexts();
       renderFooter();
       setPlaylistLinks(CFG.playlistUrl);
-      // おすすめボタンは、残りの曲があるか分かってから出す（下の home の後）
       syncControls();
       try { history.replaceState({ screen: 'home' }, ''); } catch (e) { /* 使えなくても動く */ }
       window.addEventListener('popstate', onHistoryChange);
       show('home');
       // 利用ログは表示と並行して送り、結果は待たない
       logEvent('page_view');
+      loadPool();
       apiGet('home', { src: SRC, anon: anonId }).then(function (r) {
         if (r.ok && r.data) renderHome(r.data);
       }).catch(function () {
         // 通信そのものに失敗したときだけ知らせる（入力欄はそのまま使える）
         if (!state.homeNotice && $('home-notice').hidden) setNotice($('home-notice'), t('error_general'), true);
       }).then(function () {
-        if (!state.recommendReady) setupRecommend(false); // 取得に失敗したときはリンクとして出す
-        document.querySelectorAll('.skeleton').forEach(function (el) { el.hidden = true; });
+        $('recent-skeleton').hidden = true;
       });
     }
 
@@ -942,7 +989,6 @@
       applyTexts();
       renderFooter();
       setPlaylistLinks(state.home && state.home.playlistUrl ? state.home.playlistUrl : CFG.playlistUrl);
-      if (state.recommendReady) paintRecommend();
       if (state.homeNotice) setHomeNotice(state.homeNotice);
       if (state.home) renderRecent(); // 印の文字・説明
     }
