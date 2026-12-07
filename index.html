@@ -137,19 +137,6 @@
     }
     .track-ch { display: block; margin: 2px 0 0; overflow: hidden; font-size: 13px; color: var(--muted); white-space: nowrap; text-overflow: ellipsis; }
     .empty { margin: 0; color: var(--muted); }
-    /* 管理人が聞いた曲の印（最近追加された曲の右端） */
-    .track.has-mark { grid-template-columns: 112px 1fr auto; }
-    .mark { font-size: 22px; line-height: 1; }
-    /* 「最近追加された曲」の見出し：説明だけ右端に寄せる（狭いときは次の行の右端へ） */
-    #recent > h2 { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; }
-    .legend { margin-left: auto; font-family: inherit; font-size: 12px; color: var(--muted); white-space: nowrap; }
-
-    /* 管理画面 */
-    .admin-row { display: grid; grid-template-columns: 112px 1fr; gap: 10px 12px; align-items: center; padding: 10px 0; }
-    .admin-row .thumb-link { display: block; }
-    .admin-row .track-meta { color: inherit; text-decoration: none; }
-    .admin-row .toggle { grid-column: 1 / -1; min-height: 44px; font-size: 16px; }
-    .admin-row .toggle[aria-pressed="true"] { background: var(--panel); box-shadow: inset 0 0 0 2px var(--ink); }
 
     .today { display: block; color: inherit; text-decoration: none; }
     .today .thumb { width: 100%; }
@@ -237,7 +224,7 @@
       </div>
 
       <section id="recent" hidden>
-        <h2><span data-t="recent_heading"></span><small class="legend" id="listened-legend"></small></h2>
+        <h2 data-t="recent_heading"></h2>
         <ul class="tracks" id="recent-list"></ul>
         <p class="empty" id="recent-empty" data-t="recent_empty" hidden></p>
       </section>
@@ -278,14 +265,6 @@
       </div>
     </div>
 
-    <!-- 管理画面（合言葉付きURLで開いたときだけ） -->
-    <div class="screen" id="screen-admin" hidden>
-      <div class="lcd"><h1 class="lcd-text" data-t="admin_heading"></h1></div>
-      <p class="notice" id="admin-notice" role="status" hidden></p>
-      <p class="empty" id="admin-empty" data-t="admin_empty" hidden></p>
-      <ul class="tracks" id="admin-list"></ul>
-    </div>
-
     <!-- 画面3：完了 -->
     <div class="screen" id="screen-done" hidden>
       <div class="lcd"><h1 class="lcd-text" id="done-heading" data-t="done_message" tabindex="-1"></h1></div>
@@ -315,7 +294,6 @@
 
     var params = new URLSearchParams(location.search);
     var SRC = params.get('src') || '';         // 設置場所の区別（GAS側で検査する）
-    var ADMIN_KEY = params.get('admin') || ''; // 管理画面の合言葉（GAS側で照合する）
 
     var CFG = { texts: {}, playlistUrl: '' };
     var TEXTS = CFG.texts;
@@ -329,8 +307,7 @@
       busy: false,
       screen: 'boot',
       depth: 0,      // 画面1より先に積んだ履歴の数（0 か 1）
-      homeNotice: '', // 画面1のお知らせに出している文言キー（受付停止・検索休止）
-      listened: {}   // 管理人が聞いた曲の動画ID → true（最近追加された曲の分だけ）
+      homeNotice: '' // 画面1のお知らせに出している文言キー（受付停止・検索休止）
     };
     var anonId = getAnonId();
 
@@ -423,12 +400,8 @@
         if (el.getAttribute('aria-busy') === 'true') return; // 通信中のボタンは「読み込み中…」のまま
         el.textContent = t(el.getAttribute('data-t'));
       });
-      // 「最近追加された曲」の横の説明（{mark} を印に置き換える）
-      $('listened-legend').textContent = t('listened_legend').split('{mark}').join(t('listened_mark'));
       $('q').placeholder = pickPlaceholder();
-      document.title = ADMIN_KEY && state.screen === 'admin'
-        ? t('admin_page_title') + ' - ' + t('page_title')
-        : (t('page_title') || document.title);
+      document.title = t('page_title') || document.title;
     }
 
     /**
@@ -482,17 +455,6 @@
 
     function videoUrl(id) { return 'https://www.youtube.com/watch?v=' + encodeURIComponent(id); }
 
-    /** 管理人が聞いた印 */
-    function markEl() {
-      var m = document.createElement('span');
-      m.className = 'mark';
-      m.setAttribute('role', 'img');
-      m.setAttribute('aria-label', t('listened_label'));
-      m.title = t('listened_label');
-      m.textContent = t('listened_mark');
-      return m;
-    }
-
     /** 曲の行。tag が 'a' なら動画へのリンク、'button' なら選択用 */
     function trackEl(v, tag) {
       var el = document.createElement(tag);
@@ -516,7 +478,7 @@
     }
 
     function show(name, focusId) {
-      ['boot', 'home', 'results', 'done', 'admin'].forEach(function (n) { $('screen-' + n).hidden = n !== name; });
+      ['boot', 'home', 'results', 'done'].forEach(function (n) { $('screen-' + n).hidden = n !== name; });
       state.screen = name;
       window.scrollTo(0, 0);
       if (focusId) {
@@ -601,7 +563,7 @@
 
     /** 端末の「戻る」「進む」で履歴が変わったとき */
     function onHistoryChange(e) {
-      if (state.screen === 'boot' || state.screen === 'admin') return;
+      if (state.screen === 'boot') return;
       var s = e && e.state;
       if (!s || !s.screen || s.screen === 'home') { arriveHome(); return; }
       // 「進む」で戻ってきたときは、表示できる中身があるときだけ画面を出す
@@ -639,8 +601,6 @@
 
     function renderHome(d) {
       state.home = d;
-      state.listened = {};
-      (Array.isArray(d.listened) ? d.listened : []).forEach(function (id) { state.listened[id] = true; });
 
       setPlaylistLinks(d.playlistUrl);
 
@@ -764,12 +724,7 @@
       list.textContent = '';
       d.recent.forEach(function (v) {
         var li = document.createElement('li');
-        var row = trackEl(v, 'a');
-        if (state.listened[v.id]) {
-          row.classList.add('has-mark');
-          row.appendChild(markEl());
-        }
-        li.appendChild(row);
+        li.appendChild(trackEl(v, 'a'));
         list.appendChild(li);
       });
       $('recent-empty').hidden = d.recent.length > 0;
@@ -892,73 +847,6 @@
       logEvent('reroll');
     });
 
-    // ---------- 管理画面 ----------
-
-    function setAdminNotice(text, isError) { setNotice($('admin-notice'), text, isError); }
-
-    function adminErrText(r) {
-      var e = r && r.error;
-      if (e === 'error_admin') return t('admin_error_key');
-      if (e === 'error_not_recent') return t('admin_error_not_recent');
-      return errText(e);
-    }
-
-    function renderAdmin(items) {
-      var list = $('admin-list');
-      list.textContent = '';
-      $('admin-empty').hidden = items.length > 0;
-      items.forEach(function (v) {
-        var li = document.createElement('li');
-        var row = document.createElement('div');
-        row.className = 'admin-row';
-
-        var a1 = document.createElement('a');
-        a1.className = 'thumb-link';
-        a1.href = videoUrl(v.id);
-        a1.target = '_blank';
-        a1.rel = 'noopener';
-        a1.appendChild(thumbEl(v));
-        row.appendChild(a1);
-
-        var a2 = document.createElement('a');
-        a2.className = 'track-meta';
-        a2.href = videoUrl(v.id);
-        a2.target = '_blank';
-        a2.rel = 'noopener';
-        a2.appendChild(metaEl(v));
-        row.appendChild(a2);
-
-        var b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'btn toggle';
-        function paint() {
-          b.setAttribute('aria-pressed', String(!!v.listened));
-          b.textContent = t(v.listened ? 'admin_button_done' : 'admin_button');
-        }
-        paint();
-        b.addEventListener('click', function () {
-          if (b.disabled) return;
-          var next = !v.listened;
-          b.disabled = true;
-          b.setAttribute('aria-busy', 'true');
-          setAdminNotice('', false);
-          apiPost('admin_listened', { key: ADMIN_KEY, videoId: v.id, on: next }).then(function (r) {
-            if (r.ok) { v.listened = r.listened; paint(); }
-            else setAdminNotice(adminErrText(r), true);
-          }).catch(function () {
-            setAdminNotice(t('error_general'), true);
-          }).then(function () {
-            b.disabled = false;
-            b.setAttribute('aria-busy', 'false');
-          });
-        });
-        row.appendChild(b);
-
-        li.appendChild(row);
-        list.appendChild(li);
-      });
-    }
-
     // ---------- 起動 ----------
 
     /** 画面1を出して、表示データを読みにいく */
@@ -990,43 +878,13 @@
       renderFooter();
       setPlaylistLinks(state.home && state.home.playlistUrl ? state.home.playlistUrl : CFG.playlistUrl);
       if (state.homeNotice) setHomeNotice(state.homeNotice);
-      if (state.home) renderRecent(); // 印の文字・説明
-    }
-
-    /** 管理画面：合言葉が合えば一覧を出す。合わなければ普通のトップを出す */
-    function startAdmin(configP, cached) {
-      showBoot();
-      Promise.all([
-        configP.catch(function () { return null; }),
-        apiPost('admin_songs', { key: ADMIN_KEY }).catch(function () { return null; })
-      ]).then(function (res) {
-        var c = res[0] && res[0].ok ? res[0] : cached;
-        var r = res[1];
-        if (res[0] && res[0].ok) saveConfig(res[0]);
-        if (!c) { bootError(); return; }
-        useConfig(c);
-        if (r && r.ok) {
-          Object.assign(TEXTS, r.texts || {});
-          state.screen = 'admin';
-          applyTexts();
-          show('admin');
-          renderAdmin(r.items || []);
-        } else if (r && r.error === 'error_admin') {
-          ADMIN_KEY = '';
-          startHome();
-        } else {
-          bootError();
-        }
-      });
     }
 
     var cached = loadCachedConfig();
     if (cached) useConfig(cached); // 起動中の表示にも前回の文言を使う
     var configP = apiGet('config');
 
-    if (ADMIN_KEY) {
-      startAdmin(configP, cached);
-    } else if (cached) {
+    if (cached) {
       // 2回目以降：前回の文言ですぐ表示し、新しい文言が届いたら差し替える
       startHome();
       var freshDone = false;
